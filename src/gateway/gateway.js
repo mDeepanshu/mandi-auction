@@ -70,30 +70,53 @@ const announceAuctionChange = () => {
   }
 };
 
-// Web Locks serialise the whole sync across tabs, so a second tab waits rather
-// than racing. The claim above is what actually guarantees correctness; this
-// avoids the wasted round-trip, and is skipped where the API is unavailable.
-const withSyncLock = async (fn) => {
+// Web Locks serialise a sync across tabs, so a second tab waits rather than
+// racing; skipped where the API is unavailable. For auctions the claim above is
+// what actually guarantees correctness and the lock only avoids the wasted
+// round-trip. The vasuli queue has no claims, so for it the lock is the guard.
+const withSyncLock = async (name, fn) => {
   if (!navigator.locks?.request) return fn();
-  return navigator.locks.request("mandi-sync-all", fn);
+  return navigator.locks.request(name, fn);
 };
 
 // Tapping Sync twice used to POST the same queue twice, because the queue was
-// only cleared after both requests came back. One sync at a time now; a second
-// tap while one is running joins the run in progress instead of starting a new one.
-let inFlightSync = null;
+// only cleared after both requests came back. One run at a time per sync now; a
+// second tap while one is running joins the run in progress instead of starting
+// a new one.
+const singleFlight = (lockName, run) => {
+  let inFlight = null;
+  return () => {
+    if (inFlight) return inFlight;
+    inFlight = withSyncLock(lockName, run).finally(() => {
+      inFlight = null;
+    });
+    return inFlight;
+  };
+};
 
-const runSyncAll = async () => {
-  const dataToSync = JSON.parse(localStorage.getItem("localObj") || "{}");
-
-  // fire and forget — crate sync must not affect the sync status
+const runAuctionSync = async () => {
+  // fire and forget — crate sync must not affect the sync status. It goes with
+  // auctions because saving an auction is what queues the crate issues.
   syncCrateIssues();
 
   try {
-    const [, vasuliCount] = await Promise.all([
-      syncPendingAuctions(),
-      runTransactionSync("Vasuli Transaction", "party/vasuliTrasaction?confirmDuplicate=true", dataToSync.vasuli),
-    ]);
+    await syncPendingAuctions();
+    return "done";
+  } catch (error) {
+    console.error(error);
+    return error.message || "Auction sync failed";
+  }
+};
+
+const runVasuliAndListSync = async () => {
+  const dataToSync = JSON.parse(localStorage.getItem("localObj") || "{}");
+
+  try {
+    const vasuliCount = await runTransactionSync(
+      "Vasuli Transaction",
+      "party/vasuliTrasaction?confirmDuplicate=true",
+      dataToSync.vasuli
+    );
 
     dropSyncedRecords("vasuli", vasuliCount);
 
@@ -110,10 +133,9 @@ const runSyncAll = async () => {
   }
 };
 
-export const syncAll = async () => {
-  if (inFlightSync) return inFlightSync;
-  inFlightSync = withSyncLock(runSyncAll).finally(() => {
-    inFlightSync = null;
-  });
-  return inFlightSync;
-};
+// Separate locks, so an auction sync never queues behind a slow list download in
+// another tab. The vasuli/list sync keeps the old "mandi-sync-all" name: a tab
+// still on the previous build takes that lock for its full sync, vasuli included,
+// and sharing it stops the two from posting the same vasuli queue at once.
+export const syncAuctions = singleFlight("mandi-sync-auctions", runAuctionSync);
+export const syncVasuliAndLists = singleFlight("mandi-sync-all", runVasuliAndListSync);

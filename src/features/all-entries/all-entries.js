@@ -192,7 +192,7 @@ function AllEntries() {
     loadEntries();
   }, [loadEntries, selectedDate]);
 
-  // The navbar Sync writes straight to IndexedDB, so without this the table
+  // The navbar's Sync Auctions writes straight to IndexedDB, so without this the table
   // keeps showing the rows it read on mount — auctions stay at PENDING on
   // screen long after they synced, and their button then reports the record as
   // busy elsewhere. Re-read whenever a sync finishes in this tab.
@@ -238,7 +238,7 @@ function AllEntries() {
 
     // Claim before posting. Operators keep several tabs open, and the disabled
     // button only guards this one — the claim is what stops another tab (or the
-    // navbar Sync) from posting the same auction at the same time.
+    // navbar's Sync Auctions) from posting the same auction at the same time.
     let claim;
     try {
       claim = await claimAuction(entry.trId);

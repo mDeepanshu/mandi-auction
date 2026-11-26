@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 // import PropTypes from 'prop-types';
 import { AppBar, Box, Divider, Drawer, IconButton, List, ListItem, ListItemButton, ListItemText, Toolbar, Typography, Button } from "@mui/material";
 import MenuIcon from "@mui/icons-material/Menu";
-import { syncAll } from "../../gateway/gateway";
+import { syncAuctions, syncVasuliAndLists } from "../../gateway/gateway";
 import Alert from "@mui/material/Alert";
 import Snackbar from "@mui/material/Snackbar";
 import useMediaQuery from "@mui/material/useMediaQuery";
@@ -67,12 +67,13 @@ function NavBar(props) {
     setSyncedData(props.loadingStatus.message);
   }, [props.loadingStatus]);
 
-  const syncData = async () => {
+  // syncFn is syncAuctions (Sync Auctions) or syncVasuliAndLists (Sync)
+  const startSync = async (syncFn) => {
     if (localStorage.getItem("deviceId") === "" || localStorage.getItem("deviceId") === null) {
       setUnregistered(true);
     } else {
       props.changeLoadingState(true, `Syncing...`);
-      let syncedDataStatus = await syncAll();
+      let syncedDataStatus = await syncFn();
       props.changeLoadingState(false, syncedDataStatus);
     }
   };
@@ -102,7 +103,10 @@ function NavBar(props) {
             </ListItem>
           </Link>
         ))}
-        <Button sx={{ color: "black" }} onClick={syncData}>
+        <Button sx={{ color: "black" }} onClick={() => startSync(syncAuctions)}>
+          Sync Auctions
+        </Button>
+        <Button sx={{ color: "black" }} onClick={() => startSync(syncVasuliAndLists)}>
           Sync
         </Button>
       </List>
@@ -151,7 +155,10 @@ function NavBar(props) {
                   </MenuItem>
                 ))}
               </Menu>
-              <Button sx={{ color: "black" }} onClick={syncData}>
+              <Button sx={{ color: "black" }} onClick={() => startSync(syncAuctions)}>
+                Sync Auctions
+              </Button>
+              <Button sx={{ color: "black" }} onClick={() => startSync(syncVasuliAndLists)}>
                 Sync
               </Button>
             </Box>
