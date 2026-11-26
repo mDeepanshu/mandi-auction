@@ -1,7 +1,10 @@
+// first, so Sentry is running before any app module executes
+import './sentry';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './index.css';
 import App from './App';
+import RouteError from './shared/ui/route-error/route-error';
 import Home from "./features/home/Home";
 import AuctionTransaction from "./features/auction-transaction/Auction-Transaction";
 import ItemMaster from "./features/item-master/Item-Master";
@@ -49,7 +52,7 @@ const router = createBrowserRouter([
 				element: <PendingVasuli />
 			},
 		],
-		// errorElement: <Error />
+		errorElement: <RouteError />
 	}
 ])
 // Import the functions you need from the SDKs you need
