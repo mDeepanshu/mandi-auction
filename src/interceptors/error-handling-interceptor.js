@@ -1,5 +1,6 @@
 import axios from "axios";
 import config from "../constants/config"; // Replace with your config file
+import { reportApiError } from "../sentry";
 
 const axiosHttp = axios.create({
   baseURL: config.apiBaseUrl,
@@ -24,6 +25,7 @@ axiosHttp.interceptors.response.use(
     if (error?.response?.status != 200) {
       // Handle unauthorized case (e.g., redirect to login)
     }
+    reportApiError(error);
     return Promise.reject("error");
     // return 'error';
   }
