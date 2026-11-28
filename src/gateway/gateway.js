@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/react";
 import { syncTransactions, syncItems, syncParties } from "./common-apis";
 import { syncCrateIssues } from "./crate-apis";
 import { claimUnsyncedAuctions, releaseAuctionClaims, setEntrySyncStatus } from "./curdDB";
@@ -33,7 +34,7 @@ const runTransactionSync = async (label, api, records) => {
 // from reading the same pending list mid-request and posting it again.
 const syncPendingAuctions = async () => {
   const claimed = await claimUnsyncedAuctions();
-  if (claimed.length === 0) return;
+  if (claimed.length === 0) return 0;
 
   try {
     await runSync("Auction", () => syncTransactions("auction", claimed.map((record) => record.auctionData)));
@@ -41,6 +42,7 @@ const syncPendingAuctions = async () => {
     // Nothing reached the server — hand the claims back so the next sync retries.
     await releaseAuctionClaims(claimed.map((record) => record.trId));
     announceAuctionChange();
+    error.auctionCount = claimed.length;
     throw error;
   }
 
@@ -52,6 +54,7 @@ const syncPendingAuctions = async () => {
     )
   );
   announceAuctionChange();
+  return claimed.length;
 };
 
 // Tells every open tab that auction rows changed, so a page showing them can
@@ -94,21 +97,35 @@ const singleFlight = (lockName, run) => {
   };
 };
 
+// One Sentry log line per sync, so its speed can be read per device in Sentry
+// (Explore → Logs, search for the message).
+const logSyncTiming = (message, startedAt, attributes) => {
+  try {
+    Sentry.logger.info(message, { durationMs: Math.round(performance.now() - startedAt), ...attributes });
+  } catch (error) {
+    // timing is best effort; it must never affect the sync result
+  }
+};
+
 const runAuctionSync = async () => {
+  const startedAt = performance.now();
   // fire and forget — crate sync must not affect the sync status. It goes with
   // auctions because saving an auction is what queues the crate issues.
   syncCrateIssues();
 
   try {
-    await syncPendingAuctions();
+    const sent = await syncPendingAuctions();
+    logSyncTiming("Sync Auctions finished", startedAt, { outcome: sent ? "success" : "nothing to sync", auctions: sent });
     return "done";
   } catch (error) {
     console.error(error);
+    logSyncTiming("Sync Auctions finished", startedAt, { outcome: "failed", auctions: error.auctionCount ?? 0, error: error.message });
     return error.message || "Auction sync failed";
   }
 };
 
 const runVasuliAndListSync = async () => {
+  const startedAt = performance.now();
   const dataToSync = JSON.parse(localStorage.getItem("localObj") || "{}");
 
   try {
@@ -126,9 +143,11 @@ const runVasuliAndListSync = async () => {
       runSync("Kisan", () => syncParties("KISAN")),
     ]);
 
+    logSyncTiming("Sync finished", startedAt, { outcome: "success", vasuli: vasuliCount });
     return "done";
   } catch (error) {
     console.error(error);
+    logSyncTiming("Sync finished", startedAt, { outcome: "failed", vasuli: (dataToSync.vasuli || []).length, error: error.message });
     return error.message || "Sync failed";
   }
 };
