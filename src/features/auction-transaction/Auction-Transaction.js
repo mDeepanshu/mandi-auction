@@ -15,7 +15,7 @@ import {
   Switch,
   FormControlLabel,
 } from "@mui/material";
-import { addAuctionTransaction } from "../../gateway/auction-transaction-apis";
+import { fetchCrateList } from "../../gateway/crate-apis";
 import TextField from "@mui/material/TextField";
 import SearchIcon from "@mui/icons-material/Search";
 import Autocomplete from "@mui/material/Autocomplete";
@@ -49,6 +49,14 @@ function AuctionTransaction() {
     return num.toString().padStart(size, "0");
   }
 
+  // Local wall-clock datetime for the IndexedDB copy — no UTC conversion,
+  // so the all-entries table (which parses it as local time) shows the real
+  // entry time instead of one shifted back by the timezone offset.
+  function getLocalDateTimeFromDateOnly(dateString) {
+    const now = new Date();
+    return `${dateString}T${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+  }
+
   const {
     control,
     getValues,
@@ -65,6 +73,7 @@ function AuctionTransaction() {
     },
   });
   const [itemsList, setItemsList] = useState([]);
+  const [crateList, setCrateList] = useState([]);
   const [kisanList, setKisanList] = useState([]);
   const [vyapariList, setVyapariList] = useState([]);
   const [buyItemsArr, setTableData] = useState([]);
@@ -82,14 +91,17 @@ function AuctionTransaction() {
   const kisanRef = useRef(null);
   const itemRef = useRef(null);
   const totalBagInputRef = useRef(null);
-  // const auctionType = watch("auctionType");
-  // const auctionType = false;
+  // With CRATE on, each row's BAGS is issued as crates of the crate picked in
+  // the dropdown; with it off, no crates are sent.
+  const isCrateMode = !!watch("crateMode");
   const [openConformationDialog, setOpenConformationDialog] = useState(false);
   const [deleteRow, setDeleteRow] = useState();
+  const [saveFailed, setSaveFailed] = useState(false);
 
   const onSubmit = async () => {
     const data = getValues();
-    const isValid = await trigger(["kisaan", "itemName"]);
+    const withCrates = !!data.crateMode;
+    const isValid = await trigger(["kisaan", "itemName", ...(withCrates ? ["crateType"] : [])]);
 
     if (isValid && buyItemsArr.length) {
       const buyItems = buyItemsArr?.map((obj) => {
@@ -103,13 +115,32 @@ function AuctionTransaction() {
         // auctionDate: `${data.date}T${new Date().toISOString().split("T")[1]}`,
         auctionDate: getUTCDateTimeFromDateOnly(data.date),
       };
+      const crateIssues = withCrates ? buildCrateIssues(data, data.crateType.id) : [];
       try {
-        await addAuctionTransaction(auctionData);
+        // The IndexedDB record is the auction's only local copy and its sync
+        // queue — keyed on trId and marked SYNCED once posted, so neither the
+        // bulk nor the per-row sync can send it twice. Awaited because losing
+        // this write would lose the auction. The crate issues ride on the same
+        // record, so they are saved (or fail) together with the auction; they
+        // sync to their own server, so they carry their own status.
+        await addNewEntry({
+          trId: Number(Date.now().toString()),
+          kisanName: data.kisaan.name,
+          itemName: data.itemName.name,
+          auctionDate: getLocalDateTimeFromDateOnly(data.date),
+          syncStatus: "PENDING",
+          auctionData,
+          buyItems: buyItemsArr,
+          ...(crateIssues.length
+            ? { crateName: data.crateType.crate_name, crateIssues, crateSyncStatus: "PENDING" }
+            : {}),
+        });
         setSuccessTransactionDialog(true);
         reset();
         setValue("kisaan", null);
         setValue("itemName", null);
         setValue("totalBag", null);
+        setValue("crateType", null);
         setTableData([]);
         let oldLocal = JSON.parse(localStorage.getItem("onGoingAuction"));
         let newLocal = oldLocal;
@@ -122,13 +153,34 @@ function AuctionTransaction() {
           }, 0);
         }
       } catch (error) {
-        console.log(error);
+        // The local write is the only copy of this auction, so a failure here
+        // must be visible: keep the form and its rows intact so the user can
+        // retry instead of silently losing the entry.
+        console.error("Failed to save auction locally:", error);
+        setSaveFailed(true);
       }
     } else {
       if (!buyItemsArr.length) {
         setOpen(true);
       }
     }
+  };
+
+  // BAGS is the crate count. One issue per row, even when a vyapari appears on
+  // several rows, so the backend receives every entry separately instead of a
+  // per-vyapari total. Each issue keeps its own syncStatus: the API takes one
+  // per request, and a retry must re-send only the ones that did not land.
+  const buildCrateIssues = (data, crateId) => {
+    return buyItemsArr
+      .map((row) => ({ vyapariId: row.vyapariId, vyapariName: row.vyapariName, count: Number(row.bags) || 0 }))
+      .filter(({ count }) => count > 0)
+      .map(({ vyapariId, vyapariName, count }) => ({
+        vyapariId,
+        vyapariName,
+        date: data.date,
+        crates: [{ crate_id: crateId, count }],
+        syncStatus: "PENDING",
+      }));
   };
 
   const addBag = (event, adding) => {
@@ -162,7 +214,6 @@ function AuctionTransaction() {
       newAuctionRow.quantity = Number(values.quantity);
       newAuctionRow.bags = Number(values.bags);
       newAuctionRow.chungi = Number(values.chungi || 0);
-      addNewEntry({ trId: Number(Date.now().toString()), ...newAuctionRow, kisanName: values.kisaan.name, itemName: values.itemName.name });
 
       let newTableData = [newAuctionRow, ...buyItemsArr];
 
@@ -269,6 +320,7 @@ function AuctionTransaction() {
     fetchList("VYAPARI");
     fetchList("KISAN");
     fetchList("items");
+    fetchCrateList().then(setCrateList);
   }, [loading]);
 
   const handleClose = (event, reason) => {
@@ -420,6 +472,26 @@ function AuctionTransaction() {
               />
               <p className="err-msg">{errors.date?.message}</p>
             </div>
+            <div className="switch">
+              <FormControlLabel
+                control={
+                  <Controller
+                    name="crateMode"
+                    control={control}
+                    defaultValue={false}
+                    render={({ field }) => (
+                      <Switch
+                        {...field}
+                        checked={!!field.value}
+                        onChange={(event) => field.onChange(event.target.checked)}
+                        disabled={buyItemsArr.length > 0}
+                      />
+                    )}
+                  />
+                }
+                label="CRATE"
+              />
+            </div>
             <div className="submit-area">
               <Button type="button" variant="contained" color="primary" onClick={onSubmit}>
                 Submit
@@ -489,7 +561,7 @@ function AuctionTransaction() {
               />
               <p className="err-msg">{errors.kisaan?.message}</p>
             </div>
-            <div className="item">
+            <div className={isCrateMode ? "item item-with-crate" : "item"}>
               <Controller
                 name="itemName"
                 control={control}
@@ -536,6 +608,28 @@ function AuctionTransaction() {
               />
               <p className="err-msg">{errors.itemName?.message}</p>
             </div>
+            {isCrateMode && (
+              <div className="crate-select">
+                <Controller
+                  name="crateType"
+                  control={control}
+                  rules={{ required: "SELECT CRATE" }}
+                  render={({ field }) => (
+                    <Autocomplete
+                      {...field}
+                      value={field.value || null}
+                      options={crateList}
+                      getOptionLabel={(option) => option.crate_name}
+                      isOptionEqualToValue={(option, value) => option.id === value.id}
+                      renderInput={(params) => <TextField {...params} label="CRATE" size="small" />}
+                      onChange={(event, value) => field.onChange(value)}
+                      disablePortal
+                    />
+                  )}
+                />
+                <p className="err-msg">{errors.crateType?.message}</p>
+              </div>
+            )}
             {/* <div className="totalBags">
               <Controller
                 name="totalBag"
@@ -677,7 +771,13 @@ function AuctionTransaction() {
             <div className="bags-box">
               {/* <div className="bag"> */}
               <TextField
-                {...register("bags", { required: "Bags is required" })}
+                {...register("bags", {
+                  required: "Bags is required",
+                  // with CRATE on, BAGS is also the crate count, which the crate
+                  // API only takes as a whole number
+                  validate: (value) =>
+                    !isCrateMode || (Number.isInteger(Number(value)) && Number(value) >= 0) || "BAGS MUST BE A WHOLE NUMBER",
+                })}
                 fullWidth
                 size="small"
                 label="Bags"
@@ -850,6 +950,18 @@ function AuctionTransaction() {
           >
             <Alert onClose={handleClose} severity="success" variant="filled" sx={{ width: "100%" }}>
               TRANSACTION SUCCESSFULLY ADDED.
+            </Alert>
+          </Snackbar>
+        </div>
+        <div>
+          <Snackbar
+            open={saveFailed}
+            autoHideDuration={6000}
+            onClose={() => setSaveFailed(false)}
+            anchorOrigin={{ vertical: "top", horizontal: "right" }}
+          >
+            <Alert onClose={() => setSaveFailed(false)} severity="error" variant="filled" sx={{ width: "100%" }}>
+              COULD NOT SAVE AUCTION. DO NOT CLOSE — TRY SUBMIT AGAIN.
             </Alert>
           </Snackbar>
         </div>
