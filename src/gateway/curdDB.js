@@ -83,19 +83,40 @@ const setEntrySyncStatus = (trId, syncStatus) => {
 // connection, short enough that a stranded auction recovers on the next sync.
 const CLAIM_TIMEOUT_MS = 120000;
 
-const isClaimable = (record, now) => {
-  if (!record.auctionData || record.syncStatus === "SYNCED") return false;
-  if (record.syncStatus !== "SYNCING") return true;
-  // Reclaim a stale SYNCING record left behind by a tab that went away.
-  return !record.claimedAt || now - record.claimedAt > CLAIM_TIMEOUT_MS;
+// One auction record carries two things to send: the auction itself, and the
+// crate issues entered with it. They go to different servers and can succeed or
+// fail apart, so each has its own status and its own claim on the same record.
+const AUCTION_CLAIM = {
+  statusKey: "syncStatus",
+  claimedAtKey: "claimedAt",
+  hasPayload: (record) => !!record.auctionData,
 };
 
-// Claims every auction still awaiting the server and returns what it claimed,
-// oldest first. Read and claim happen inside ONE readwrite transaction: two
-// tabs sharing this IndexedDB are serialised by the transaction, so the second
-// sees the first's SYNCING marks and claims nothing. Without this, both tabs
-// read the same pending list and POST it — duplicating every auction.
-const claimUnsyncedAuctions = () => {
+const CRATE_CLAIM = {
+  statusKey: "crateSyncStatus",
+  claimedAtKey: "crateClaimedAt",
+  hasPayload: (record) => Array.isArray(record.crateIssues) && record.crateIssues.length > 0,
+};
+
+const isClaimable = (kind, record, now) => {
+  if (!kind.hasPayload(record) || record[kind.statusKey] === "SYNCED") return false;
+  if (record[kind.statusKey] !== "SYNCING") return true;
+  // Reclaim a stale SYNCING record left behind by a tab that went away.
+  const claimedAt = record[kind.claimedAtKey];
+  return !claimedAt || now - claimedAt > CLAIM_TIMEOUT_MS;
+};
+
+const markClaimed = (kind, record, now) => {
+  record[kind.statusKey] = "SYNCING";
+  record[kind.claimedAtKey] = now;
+};
+
+// Claims everything of one kind still awaiting the server and returns what it
+// claimed, oldest first. Read and claim happen inside ONE readwrite transaction:
+// two tabs sharing this IndexedDB are serialised by the transaction, so the
+// second sees the first's SYNCING marks and claims nothing. Without this, both
+// tabs read the same pending list and POST it — duplicating every entry.
+const claimAll = (kind) => {
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(["allentries"], "readwrite");
     const store = transaction.objectStore("allentries");
@@ -104,10 +125,9 @@ const claimUnsyncedAuctions = () => {
     let claimed = [];
 
     request.onsuccess = (event) => {
-      claimed = (event.target.result || []).filter((record) => isClaimable(record, now)).sort((a, b) => a.trId - b.trId);
+      claimed = (event.target.result || []).filter((record) => isClaimable(kind, record, now)).sort((a, b) => a.trId - b.trId);
       claimed.forEach((record) => {
-        record.syncStatus = "SYNCING";
-        record.claimedAt = now;
+        markClaimed(kind, record, now);
         store.put(record);
       });
     };
@@ -119,9 +139,9 @@ const claimUnsyncedAuctions = () => {
   });
 };
 
-// Same claim, for a single auction — the all-entries row button. Resolves null
+// Same claim, for a single record — the all-entries row button. Resolves null
 // when another tab already holds it, so the caller knows not to post.
-const claimAuction = (trId) => {
+const claimOne = (kind, trId) => {
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(["allentries"], "readwrite");
     const store = transaction.objectStore("allentries");
@@ -131,15 +151,49 @@ const claimAuction = (trId) => {
 
     getRequest.onsuccess = (event) => {
       const record = event.target.result;
-      if (!record || !isClaimable(record, now)) return;
-      record.syncStatus = "SYNCING";
-      record.claimedAt = now;
+      if (!record || !isClaimable(kind, record, now)) return;
+      markClaimed(kind, record, now);
       store.put(record);
       claimedRecord = record;
     };
 
     getRequest.onerror = (event) => reject(event.target.error);
     transaction.oncomplete = () => resolve(claimedRecord);
+    transaction.onerror = (event) => reject(event.target.error);
+    transaction.onabort = (event) => reject(event.target.error);
+  });
+};
+
+const claimUnsyncedAuctions = () => claimAll(AUCTION_CLAIM);
+const claimAuction = (trId) => claimOne(AUCTION_CLAIM, trId);
+const claimUnsyncedCrates = () => claimAll(CRATE_CLAIM);
+const claimCrates = (trId) => claimOne(CRATE_CLAIM, trId);
+
+// Records how each of a record's crate issues fared (by position) and ends the
+// crate claim. An issue that landed stays SYNCED, so a retry posts only the
+// rest: the crate API appends a row per request, so posting one twice counts
+// those crates twice. Called with no statuses, it just releases the claim.
+const finishCrateSync = (trId, issueStatuses) => {
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(["allentries"], "readwrite");
+    const store = transaction.objectStore("allentries");
+    const getRequest = store.get(trId);
+    let updated = null;
+
+    getRequest.onsuccess = (event) => {
+      const record = event.target.result;
+      if (!record || !CRATE_CLAIM.hasPayload(record)) return;
+      record.crateIssues = record.crateIssues.map((issue, index) =>
+        issueStatuses?.[index] ? { ...issue, syncStatus: issueStatuses[index] } : issue
+      );
+      record.crateSyncStatus = record.crateIssues.every((issue) => issue.syncStatus === "SYNCED") ? "SYNCED" : "FAILED";
+      delete record.crateClaimedAt;
+      store.put(record);
+      updated = record;
+    };
+
+    getRequest.onerror = (event) => reject(event.target.error);
+    transaction.oncomplete = () => resolve(updated);
     transaction.onerror = (event) => reject(event.target.error);
     transaction.onabort = (event) => reject(event.target.error);
   });
@@ -287,4 +341,7 @@ export {
   claimUnsyncedAuctions,
   claimAuction,
   releaseAuctionClaims,
+  claimUnsyncedCrates,
+  claimCrates,
+  finishCrateSync,
 };

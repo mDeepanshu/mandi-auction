@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { getAuctionEntries, setEntrySyncStatus, claimAuction } from "../../gateway/curdDB";
 import { syncOneAuction } from "../../gateway/auction-transaction-apis";
-import { AUCTION_SYNC_CHANNEL } from "../../gateway/gateway";
+import { AUCTION_SYNC_CHANNEL, syncEntryCrates } from "../../gateway/gateway";
 import { useOutletContext } from "react-router-dom";
 import { useForm, Controller } from "react-hook-form";
 import {
@@ -51,10 +51,19 @@ const statusChip = (syncStatus) => {
   return { label: "PENDING", color: "warning" };
 };
 
+// Crate issues saved with an auction sync separately from it (another server),
+// so a row is only done once both have landed.
+const hasCrates = (entry) => Array.isArray(entry.crateIssues) && entry.crateIssues.length > 0;
+const auctionNeedsSync = (entry) => entry.syncStatus !== SYNCED;
+const cratesNeedSync = (entry) => hasCrates(entry) && entry.crateSyncStatus !== SYNCED;
+const needsSync = (entry) => auctionNeedsSync(entry) || cratesNeedSync(entry);
+const isWaiting = (syncStatus) => syncStatus !== SYNCED && syncStatus !== "SYNCING";
+
 function AuctionRow({ entry, index, onSync, syncing }) {
   const [open, setOpen] = useState(false);
   const chip = statusChip(entry.syncStatus);
-  const isSynced = entry.syncStatus === SYNCED;
+  const crateChip = hasCrates(entry) ? statusChip(entry.crateSyncStatus) : null;
+  const isSynced = !needsSync(entry);
 
   return (
     <>
@@ -74,7 +83,20 @@ function AuctionRow({ entry, index, onSync, syncing }) {
         </TableCell>
         <TableCell className={styles.cell}>
           <div className={styles.syncCell}>
-            <Chip size="small" label={chip.label} color={chip.color} variant={isSynced ? "filled" : "outlined"} />
+            <Chip
+              size="small"
+              label={chip.label}
+              color={chip.color}
+              variant={entry.syncStatus === SYNCED ? "filled" : "outlined"}
+            />
+            {crateChip && (
+              <Chip
+                size="small"
+                label={`CRATE ${crateChip.label}`}
+                color={crateChip.color}
+                variant={entry.crateSyncStatus === SYNCED ? "filled" : "outlined"}
+              />
+            )}
             <Button
               size="small"
               variant="contained"
@@ -228,13 +250,16 @@ function AllEntries() {
     );
   }, [entries, search]);
 
-  const pendingCount = entries.filter((entry) => entry.syncStatus !== SYNCED && entry.syncStatus !== "SYNCING").length;
+  const pendingCount = entries.filter(
+    (entry) => isWaiting(entry.syncStatus) || (hasCrates(entry) && isWaiting(entry.crateSyncStatus))
+  ).length;
   // Whole-day figure, not the filtered view — searching should not change the total.
   const dayTotal = entries.reduce((sum, entry) => sum + auctionAmount(entry), 0);
 
-  const handleSync = async (entry) => {
-    if (entry.syncStatus === SYNCED || syncingId) return;
-    setSyncingId(entry.trId);
+  // Posts the auction if it has not landed. Resolves null when nothing was
+  // posted: it is already synced, or another tab holds its claim.
+  const syncEntryAuction = async (entry) => {
+    if (!auctionNeedsSync(entry)) return null;
 
     // Claim before posting. Operators keep several tabs open, and the disabled
     // button only guards this one — the claim is what stops another tab (or the
@@ -245,21 +270,7 @@ function AllEntries() {
     } catch (error) {
       console.error("Failed to claim auction:", error);
     }
-
-    if (!claim) {
-      // Either it synced elsewhere while this page held stale rows, or another
-      // tab holds the claim right now. Re-read so the row shows what actually
-      // happened, and say which case it was rather than one message for both.
-      setSyncingId(null);
-      const refreshed = await loadEntries();
-      const current = refreshed?.find((item) => item.trId === entry.trId);
-      setToast(
-        current?.syncStatus === SYNCED
-          ? { open: true, message: "ALREADY SYNCED.", severity: "success" }
-          : { open: true, message: "SYNCING IN ANOTHER TAB. TRY AGAIN SHORTLY.", severity: "warning" }
-      );
-      return;
-    }
+    if (!claim) return null;
 
     const status = await syncOneAuction(entry.auctionData);
     try {
@@ -267,13 +278,49 @@ function AllEntries() {
     } catch (error) {
       console.error("Failed to record sync status:", error);
     }
-    setEntries((prev) => prev.map((item) => (item.trId === entry.trId ? { ...item, syncStatus: status } : item)));
+    return status;
+  };
+
+  // Same for the auction's crate issues, which claim and post on their own.
+  const syncCratesOf = async (entry) => {
+    if (!cratesNeedSync(entry)) return null;
+    try {
+      return await syncEntryCrates(entry.trId);
+    } catch (error) {
+      console.error("Failed to sync crates:", error);
+      return "FAILED";
+    }
+  };
+
+  const handleSync = async (entry) => {
+    if (!needsSync(entry) || syncingId) return;
+    setSyncingId(entry.trId);
+
+    const [auctionStatus, crateStatus] = await Promise.all([syncEntryAuction(entry), syncCratesOf(entry)]);
+
     setSyncingId(null);
-    setToast({
-      open: true,
-      message: status === SYNCED ? "AUCTION SYNCED." : "SYNC FAILED. TRY AGAIN.",
-      severity: status === SYNCED ? "success" : "error",
-    });
+    const refreshed = await loadEntries();
+
+    if (!auctionStatus && !crateStatus) {
+      // Either it synced elsewhere while this page held stale rows, or another
+      // tab holds the claim right now. The re-read shows what actually
+      // happened; say which case it was rather than one message for both.
+      const current = refreshed?.find((item) => item.trId === entry.trId);
+      setToast(
+        current && !needsSync(current)
+          ? { open: true, message: "ALREADY SYNCED.", severity: "success" }
+          : { open: true, message: "SYNCING IN ANOTHER TAB. TRY AGAIN SHORTLY.", severity: "warning" }
+      );
+      return;
+    }
+
+    const failed = [auctionStatus === "FAILED" && "AUCTION", crateStatus === "FAILED" && "CRATE"].filter(Boolean);
+    const synced = [auctionStatus === SYNCED && "AUCTION", crateStatus === SYNCED && "CRATES"].filter(Boolean);
+    setToast(
+      failed.length
+        ? { open: true, message: `${failed.join(" AND ")} SYNC FAILED. TRY AGAIN.`, severity: "error" }
+        : { open: true, message: `${synced.join(" AND ")} SYNCED.`, severity: "success" }
+    );
   };
 
   useEffect(() => {

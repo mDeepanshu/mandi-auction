@@ -1,9 +1,21 @@
 import axios from "axios";
 import config from "../constants/config";
+import { reportApiError } from "../sentry";
 
 const crateHttp = axios.create({
   baseURL: config.mandiLambdaApiUrl,
 });
+
+// Auctions get Sentry issues from the main API's interceptor; this gives a
+// failed crate request the same report (status, URL, response) instead of only
+// a console line.
+crateHttp.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    reportApiError(error);
+    return Promise.reject(error);
+  }
+);
 
 export const fetchCrateList = async () => {
   try {
@@ -17,36 +29,34 @@ export const fetchCrateList = async () => {
   }
 };
 
-export const addCrateIssues = (crateIssues) => {
-  if (!crateIssues.length) return;
+// Posts one vyapari's crate issue (the endpoint takes one per request) and
+// reports how it went. Never throws, so one failure cannot hide the others.
+export const postCrateIssue = async (issue) => {
   try {
-    const recordsArray = JSON.parse(localStorage.getItem("localObj") || "{}");
-    recordsArray.crateIssue = [...(recordsArray.crateIssue || []), ...crateIssues];
-    localStorage.setItem("localObj", JSON.stringify(recordsArray));
+    await crateHttp.post("/crate/issue", { vyapariId: issue.vyapariId, date: issue.date, crates: issue.crates });
+    return "SYNCED";
   } catch (error) {
-    console.error("Error queueing crate issues:", error);
+    console.error("Crate issue sync failed:", issue, error);
+    return "FAILED";
   }
 };
 
-// Fire and forget: sync status must not depend on this (crate APIs are under test)
-export const syncCrateIssues = async () => {
-  try {
-    const crateIssues = JSON.parse(localStorage.getItem("localObj") || "{}").crateIssue || [];
-    if (!crateIssues.length) return;
+// Crate issues used to be queued in localStorage, apart from their auction.
+// New ones are saved on the auction's IndexedDB record instead; this only
+// drains what an older build left behind, and nothing adds to it any more. It
+// runs inside the auction sync's lock, which is what stops two tabs posting it
+// at once.
+export const syncLegacyCrateQueue = async () => {
+  const queued = JSON.parse(localStorage.getItem("localObj") || "{}").crateIssue || [];
+  if (!queued.length) return { sent: 0, failed: 0 };
 
-    const results = await Promise.allSettled(crateIssues.map((issue) => crateHttp.post("/crate/issue", issue)));
-    results.forEach((result, index) => {
-      if (result.status === "rejected") {
-        console.error("Crate issue sync failed:", crateIssues[index], result.reason);
-      }
-    });
+  const results = await Promise.all(queued.map(postCrateIssue));
+  const failed = queued.filter((_, index) => results[index] !== "SYNCED");
 
-    const failed = crateIssues.filter((_, index) => results[index].status === "rejected");
-    const localObj = JSON.parse(localStorage.getItem("localObj") || "{}");
-    // keep failed entries plus any queued while the posts were in flight
-    localObj.crateIssue = [...failed, ...(localObj.crateIssue || []).slice(crateIssues.length)];
-    localStorage.setItem("localObj", JSON.stringify(localObj));
-  } catch (error) {
-    console.error("Crate issue sync errored:", error);
-  }
+  const localObj = JSON.parse(localStorage.getItem("localObj") || "{}");
+  // keep failed entries plus anything queued while the posts were in flight
+  localObj.crateIssue = [...failed, ...(localObj.crateIssue || []).slice(queued.length)];
+  localStorage.setItem("localObj", JSON.stringify(localObj));
+
+  return { sent: queued.length - failed.length, failed: failed.length };
 };

@@ -7,11 +7,11 @@ let db;
 const openDB = () => {
   return new Promise((resolve, reject) => {
 
-    // Auctions are no longer queued here — they live in the `allentries` store,
-    // which carries its own syncStatus.
+    // Auctions and their crate issues are no longer queued here — they live in
+    // the `allentries` store, which carries their sync statuses. An old
+    // `crateIssue` queue is still drained by the auction sync until it is empty.
     const localObj = {
       vasuli:[],
-      crateIssue:[]
     }
 
     if (!localStorage.getItem("localObj")) {
