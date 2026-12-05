@@ -84,7 +84,6 @@ function AuctionTransaction() {
   const [openSuccessTransactionDialog, setSuccessTransactionDialog] = useState(false);
   const { loading } = useOutletContext();
   const vyapariRef = useRef(null); // Create a ref
-  let indexToDelete;
   const matches = useMediaQuery("(min-width:600px)");
   const matchesTwo = useMediaQuery("(max-width:599px)");
   const [qty, setQty] = useState([]);
@@ -99,7 +98,7 @@ function AuctionTransaction() {
   const isCrateMode = crateMode && auctionType;
   // const auctionType = false;
   const [openConformationDialog, setOpenConformationDialog] = useState(false);
-  const [deleteRow, setDeleteRow] = useState();
+  const [rowToDelete, setRowToDelete] = useState(null);
   const [saveFailed, setSaveFailed] = useState(false);
 
   const onSubmit = async () => {
@@ -284,33 +283,33 @@ function AuctionTransaction() {
     setTableData(newRows);
   };
 
+  // The row waiting for the delete confirmation. Kept in state: a plain
+  // variable is gone by the next render, so the confirm used to delete row 0.
   const deleteFromTable = (index) => {
-    indexToDelete = index;
+    setRowToDelete(index);
     setOpenConformationDialog(true);
   };
 
-  useEffect(() => {
-    if (deleteRow) {
-      const newRows = [...buyItemsArr];
-      newRows.splice(indexToDelete, 1);
-      setTableData(newRows);
+  const removeRow = (index) => {
+    const newRows = [...buyItemsArr];
+    newRows.splice(index, 1);
+    setTableData(newRows);
 
-      const currAuctionSate = {
-        formValues: getValues(),
-        arrayData: newRows,
-        id: auctionId,
-      };
-      let oldLocal = JSON.parse(localStorage.getItem("onGoingAuction"));
-      if (newRows.length == 0) {
-        let newLocal = oldLocal;
-        delete newLocal[auctionId];
-        localStorage.setItem("onGoingAuction", JSON.stringify(newLocal));
-      } else {
-        oldLocal[auctionId] = currAuctionSate;
-        localStorage.setItem("onGoingAuction", JSON.stringify(oldLocal));
-      }
+    const currAuctionSate = {
+      formValues: getValues(),
+      arrayData: newRows,
+      id: auctionId,
+    };
+    let oldLocal = JSON.parse(localStorage.getItem("onGoingAuction"));
+    if (newRows.length == 0) {
+      let newLocal = oldLocal;
+      delete newLocal[auctionId];
+      localStorage.setItem("onGoingAuction", JSON.stringify(newLocal));
+    } else {
+      oldLocal[auctionId] = currAuctionSate;
+      localStorage.setItem("onGoingAuction", JSON.stringify(oldLocal));
     }
-  }, [deleteRow]);
+  };
 
   const fetchList = async (listName) => {
     try {
@@ -465,9 +464,10 @@ function AuctionTransaction() {
     // setAuctionType((prevState) => !prevState);
   };
 
-  const handleConformationClose = (action) => {
+  const handleConformationClose = (confirmed) => {
     setOpenConformationDialog(false);
-    setDeleteRow(action);
+    if (confirmed && rowToDelete !== null) removeRow(rowToDelete);
+    setRowToDelete(null);
   };
 
   return (
