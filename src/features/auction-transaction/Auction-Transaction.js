@@ -90,8 +90,8 @@ function AuctionTransaction() {
   const kisanRef = useRef(null);
   const itemRef = useRef(null);
   const totalBagInputRef = useRef(null);
-  // With CRATE on, each row's BAGS is issued as crates of the crate picked in
-  // the dropdown; with it off, no crates are sent.
+  // Every auction issues each row's BAGS as crates. CRATE only decides which
+  // crate: on, the one picked in the dropdown; off, the server's default crate.
   const isCrateMode = !!watch("crateMode");
   const [openConformationDialog, setOpenConformationDialog] = useState(false);
   const [rowToDelete, setRowToDelete] = useState(null);
@@ -99,13 +99,16 @@ function AuctionTransaction() {
 
   const onSubmit = async () => {
     const data = getValues();
-    const withCrates = !!data.crateMode;
-    const isValid = await trigger(["kisaan", "itemName", ...(withCrates ? ["crateType"] : [])]);
+    const pickedCrate = !!data.crateMode;
+    const isValid = await trigger(["kisaan", "itemName", ...(pickedCrate ? ["crateType"] : [])]);
 
     if (isValid && buyItemsArr.length) {
+      // The crate picked in the dropdown while CRATE is on; otherwise no
+      // crate_id, and the server uses the mandi's default crate.
+      const crateId = pickedCrate ? data.crateType?.id : undefined;
       const buyItems = buyItemsArr?.map((obj) => {
         const { vyapariName, ...rest } = obj;
-        return rest;
+        return { ...rest, ...lineCrates(obj, crateId) };
       });
       const auctionData = {
         kisanId: data.kisaan.partyId,
@@ -114,14 +117,12 @@ function AuctionTransaction() {
         // auctionDate: `${data.date}T${new Date().toISOString().split("T")[1]}`,
         auctionDate: getUTCDateTimeFromDateOnly(data.date),
       };
-      const crateIssues = withCrates ? buildCrateIssues(data, data.crateType.id) : [];
       try {
         // The IndexedDB record is the auction's only local copy and its sync
         // queue — keyed on trId and marked SYNCED once posted, so neither the
         // bulk nor the per-row sync can send it twice. Awaited because losing
-        // this write would lose the auction. The crate issues ride on the same
-        // record, so they are saved (or fail) together with the auction; they
-        // sync to their own server, so they carry their own status.
+        // this write would lose the auction. Crates travel inside auctionData
+        // (each line's `crates`), so they are saved with the auction itself.
         await addNewEntry({
           trId: Number(Date.now().toString()),
           kisanName: data.kisaan.name,
@@ -130,9 +131,6 @@ function AuctionTransaction() {
           syncStatus: "PENDING",
           auctionData,
           buyItems: buyItemsArr,
-          ...(crateIssues.length
-            ? { crateName: data.crateType.crate_name, crateIssues, crateSyncStatus: "PENDING" }
-            : {}),
         });
         setSuccessTransactionDialog(true);
         reset();
@@ -165,21 +163,13 @@ function AuctionTransaction() {
     }
   };
 
-  // BAGS is the crate count. One issue per row, even when a vyapari appears on
-  // several rows, so the backend receives every entry separately instead of a
-  // per-vyapari total. Each issue keeps its own syncStatus: the API takes one
-  // per request, and a retry must re-send only the ones that did not land.
-  const buildCrateIssues = (data, crateId) => {
-    return buyItemsArr
-      .map((row) => ({ vyapariId: row.vyapariId, vyapariName: row.vyapariName, count: Number(row.bags) || 0 }))
-      .filter(({ count }) => count > 0)
-      .map(({ vyapariId, vyapariName, count }) => ({
-        vyapariId,
-        vyapariName,
-        date: data.date,
-        crates: [{ crate_id: crateId, count }],
-        syncStatus: "PENDING",
-      }));
+  // A line's crates: its BAGS of the chosen crate, or of the default crate when
+  // crateId is undefined. The server writes one crate row per line, linked to
+  // the line. Lines with no bags carry none.
+  const lineCrates = (row, crateId) => {
+    const count = Number(row.bags) || 0;
+    if (count <= 0) return {};
+    return { crates: [crateId ? { crate_id: crateId, count } : { count }] };
   };
 
   const addBag = (event, adding) => {
