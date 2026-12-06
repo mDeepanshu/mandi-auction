@@ -16,7 +16,6 @@ import {
   FormControlLabel,
 } from "@mui/material";
 import { fetchCrateList } from "../../gateway/crate-apis";
-import config from "../../constants/config";
 import TextField from "@mui/material/TextField";
 import SearchIcon from "@mui/icons-material/Search";
 import Autocomplete from "@mui/material/Autocomplete";
@@ -94,7 +93,7 @@ function AuctionTransaction() {
   const auctionType = watch("auctionType");
   const crateMode = watch("crateMode");
   // Every TYPE auction issues crates. CRATE only decides which crate: on, the
-  // dropdown (shown when both switches are on); off, the default crate.
+  // dropdown (shown when both switches are on); off, the server's default crate.
   const isCrateMode = crateMode && auctionType;
   // const auctionType = false;
   const [openConformationDialog, setOpenConformationDialog] = useState(false);
@@ -107,9 +106,12 @@ function AuctionTransaction() {
     const isValid = await trigger(["kisaan", "itemName", ...(withCrates && data.crateMode ? ["crateType"] : [])]);
 
     if (isValid && buyItemsArr.length) {
+      // The crate picked in the dropdown while CRATE is on; otherwise no
+      // crate_id, and the server uses the mandi's default crate.
+      const crateId = withCrates && data.crateMode ? data.crateType?.id : undefined;
       const buyItems = buyItemsArr?.map((obj) => {
         const { vyapariName, ...rest } = obj;
-        return rest;
+        return { ...rest, ...lineCrates(obj, withCrates, crateId) };
       });
       const auctionData = {
         kisanId: data.kisaan.partyId,
@@ -118,18 +120,12 @@ function AuctionTransaction() {
         // auctionDate: `${data.date}T${new Date().toISOString().split("T")[1]}`,
         auctionDate: getUTCDateTimeFromDateOnly(data.date),
       };
-      const crate = withCrates ? crateForAuction(data) : null;
-      const crateIssues = crate ? buildCrateIssues(data, crate.id) : [];
-      if (withCrates && !crate) {
-        console.error("No default crate configured (REACT_APP_DEFAULT_CRATE_ID); auction saved without crate issues");
-      }
       try {
         // The IndexedDB record is the auction's only local copy and its sync
         // queue — keyed on trId and marked SYNCED once posted, so neither the
         // bulk nor the per-row sync can send it twice. Awaited because losing
-        // this write would lose the auction. The crate issues ride on the same
-        // record, so they are saved (or fail) together with the auction; they
-        // sync to their own server, so they carry their own status.
+        // this write would lose the auction. Crates travel inside auctionData
+        // (each line's `crates`), so they are saved with the auction itself.
         await addNewEntry({
           trId: Number(Date.now().toString()),
           kisanName: data.kisaan.name,
@@ -138,9 +134,6 @@ function AuctionTransaction() {
           syncStatus: "PENDING",
           auctionData,
           buyItems: buyItemsArr,
-          ...(crateIssues.length
-            ? { crateName: crate.crate_name, crateIssues, crateSyncStatus: "PENDING" }
-            : {}),
         });
         setSuccessTransactionDialog(true);
         reset();
@@ -173,32 +166,14 @@ function AuctionTransaction() {
     }
   };
 
-  // The crate a TYPE auction's NAG is issued against: the one picked in the
-  // dropdown while CRATE is on, otherwise the default crate from .env. Its name
-  // comes from the crate list when it is loaded, only for the all-entries page.
-  const crateForAuction = (data) => {
-    if (data.crateMode) return data.crateType;
-    const id = config.defaultCrateId;
-    if (!id) return null;
-    return crateList.find((crate) => crate.id === id) || { id, crate_name: `CRATE ${id}` };
-  };
-
-  // NAG (stored on the row as `quantity`) is the crate count. One issue per row,
-  // even when a vyapari appears on several rows, so the backend receives every
-  // entry separately instead of a per-vyapari total. Each issue keeps its own
-  // syncStatus: the API takes one per request, and a retry must re-send only the
-  // ones that did not land.
-  const buildCrateIssues = (data, crateId) => {
-    return buyItemsArr
-      .map((row) => ({ vyapariId: row.vyapariId, vyapariName: row.vyapariName, count: Number(row.quantity) || 0 }))
-      .filter(({ count }) => count > 0)
-      .map(({ vyapariId, vyapariName, count }) => ({
-        vyapariId,
-        vyapariName,
-        date: data.date,
-        crates: [{ crate_id: crateId, count }],
-        syncStatus: "PENDING",
-      }));
+  // A TYPE auction line's crates: its NAG (stored on the row as `quantity`) of
+  // the chosen crate, or of the default crate when crateId is undefined. The
+  // server writes one crate row per line, linked to the line. Lines with no NAG
+  // carry none.
+  const lineCrates = (row, withCrates, crateId) => {
+    const count = withCrates ? Number(row.quantity) || 0 : 0;
+    if (count <= 0) return {};
+    return { crates: [crateId ? { crate_id: crateId, count } : { count }] };
   };
 
   const addBag = (event, adding) => {
