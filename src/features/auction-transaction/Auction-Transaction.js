@@ -90,8 +90,8 @@ function AuctionTransaction() {
   const kisanRef = useRef(null);
   const itemRef = useRef(null);
   const totalBagInputRef = useRef(null);
-  // Every auction issues each row's BAGS as crates. CRATE only decides which
-  // crate: on, the one picked in the dropdown; off, the server's default crate.
+  // With CRATE on, each row's BAGS is issued as crates of the crate picked in
+  // the dropdown; with it off, no crates are sent.
   const isCrateMode = !!watch("crateMode");
   const [openConformationDialog, setOpenConformationDialog] = useState(false);
   const [rowToDelete, setRowToDelete] = useState(null);
@@ -103,8 +103,7 @@ function AuctionTransaction() {
     const isValid = await trigger(["kisaan", "itemName", ...(pickedCrate ? ["crateType"] : [])]);
 
     if (isValid && buyItemsArr.length) {
-      // The crate picked in the dropdown while CRATE is on; otherwise no
-      // crate_id, and the server uses the mandi's default crate.
+      // The crate picked in the dropdown; with CRATE off, no crates are sent.
       const crateId = pickedCrate ? data.crateType?.id : undefined;
       const buyItems = buyItemsArr?.map((obj) => {
         const { vyapariName, ...rest } = obj;
@@ -163,13 +162,13 @@ function AuctionTransaction() {
     }
   };
 
-  // A line's crates: its BAGS of the chosen crate, or of the default crate when
-  // crateId is undefined. The server writes one crate row per line, linked to
-  // the line. Lines with no bags carry none.
+  // A line's crates: its BAGS of the chosen crate. The server writes one crate
+  // row per line, linked to the line. Lines with no bags, and auctions with
+  // CRATE off (no crateId), carry none.
   const lineCrates = (row, crateId) => {
-    const count = Number(row.bags) || 0;
+    const count = crateId ? Number(row.bags) || 0 : 0;
     if (count <= 0) return {};
-    return { crates: [crateId ? { crate_id: crateId, count } : { count }] };
+    return { crates: [{ crate_id: crateId, count }] };
   };
 
   const addBag = (event, adding) => {
