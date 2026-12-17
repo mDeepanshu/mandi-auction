@@ -1,0 +1,630 @@
+/* Ruled like the paper copy: blue lines, a red double rule under the headings.
+   The copy is on top; everything to write it with is in the pad below. */
+.page {
+  --ink: #1c2b5a;
+  --rule: #c9d6ea;
+  --margin-rule: #e08a96;
+  --edge: #a9b7d0;
+  box-sizing: border-box;
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  color: var(--ink);
+  background: #eef1f6;
+}
+
+/* :where adds no weight, so any class below can still change these */
+:where(.page) :where(button, input, select) {
+  font: inherit;
+  color: inherit;
+}
+
+.page input,
+.page select {
+  box-sizing: border-box;
+  padding: 0.3rem 0.4rem;
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+  background: #fff;
+}
+
+.error {
+  color: #c62828;
+}
+
+/* where the next digit or name goes */
+.here {
+  background: #ffe9a8;
+  box-shadow: 0 0 0 2px #f0a500;
+  border-radius: 3px;
+}
+
+.blank {
+  font-weight: 400;
+  color: #6b7893;
+}
+
+/* --- top bar --- */
+
+.toolbar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.9rem;
+  /* room for the menu button in the corner */
+  padding: 0.35rem 0.5rem 0.35rem 2.9rem;
+  min-height: 2.8rem;
+  box-sizing: border-box;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  background: #fff;
+  border-bottom: 1px solid var(--rule);
+}
+
+.toolbar > * {
+  flex: none;
+}
+
+.pageTotals b {
+  margin-right: 0.6rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.cashParty {
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.page .missing {
+  border-color: #c62828;
+  color: #c62828;
+  font-weight: 600;
+}
+
+.toolbar .shortcuts {
+  flex: 1;
+  text-align: right;
+  font-size: 0.72rem;
+  color: #5a6884;
+}
+
+.tabs {
+  display: none;
+  gap: 0.3rem;
+}
+
+.tabs button {
+  max-width: 9rem;
+  padding: 0.15rem 0.5rem;
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+  background: #fff;
+  line-height: 1.15;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tabs small {
+  display: block;
+  font-size: 0.7rem;
+}
+
+.tabs .tabOn {
+  background: var(--ink);
+  color: #fff;
+}
+
+/* --- the copy --- */
+
+.columns {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 0.4rem;
+  padding: 0.4rem;
+  overflow-x: auto;
+}
+
+.column {
+  flex: 1 0 17rem;
+  max-width: 24rem;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border: 1px solid var(--rule);
+  border-top: 3px solid transparent;
+}
+
+.columnActive {
+  border-color: #1976d2;
+}
+
+.heading {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  gap: 0.35rem;
+  padding: 0.3rem;
+  border-bottom: 4px double var(--margin-rule);
+}
+
+.heading button {
+  min-height: 2rem;
+  padding: 0.1rem 0.3rem;
+  border: 0;
+  background: none;
+  line-height: 1.1;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.heading .kisan {
+  flex: 3;
+}
+
+.heading .item {
+  flex: 2;
+  font-weight: 700;
+}
+
+.heading .remove {
+  flex: none;
+  width: 2rem;
+  text-align: center;
+}
+
+.rows {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.row {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2.1rem;
+  display: grid;
+  grid-template-columns: 3.6rem 1fr auto;
+  gap: 0.4rem;
+  align-items: center;
+  padding: 0.1rem 0.4rem;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  background: none;
+  text-align: left;
+  font-size: 0.92rem;
+}
+
+button.row {
+  cursor: pointer;
+}
+
+.rowUnresolved {
+  color: #c62828;
+}
+
+.newLine,
+.rowOpen {
+  min-height: 3rem;
+  font-size: 1.15rem;
+}
+
+.newLine {
+  background: #f1f7ff;
+}
+
+.rowOpen {
+  background: #fff4d6;
+}
+
+.amount {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.buyer {
+  overflow-wrap: anywhere;
+  line-height: 1.1;
+}
+
+.buyer small {
+  margin-left: 0.3rem;
+  font-size: 0.8em;
+  opacity: 0.75;
+}
+
+.written {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  max-width: 7.5rem;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* the new rate, under a line as in the copy */
+.rate {
+  min-width: 1.6rem;
+  text-align: right;
+  border-top: 1px solid currentColor;
+  font-weight: 400;
+}
+
+.newLine .written,
+.rowOpen .written {
+  gap: 0.15rem;
+}
+
+.written .here {
+  padding: 0 0.25rem;
+}
+
+.bagCount {
+  display: inline-block;
+  min-width: 1.05rem;
+  margin-right: 0.3rem;
+  padding: 0 0.15rem;
+  border: 1px solid currentColor;
+  border-radius: 1rem;
+  text-align: center;
+  font-size: 0.72rem;
+  font-weight: 400;
+}
+
+.columnNote {
+  margin: 0;
+  padding: 0.25rem 0.4rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.footer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem 0.4rem;
+  border-top: 1px solid var(--rule);
+  font-size: 0.75rem;
+}
+
+.settings {
+  flex: 1;
+}
+
+.settings summary {
+  cursor: pointer;
+}
+
+.settings label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin: 0.3rem 0.5rem 0 0;
+}
+
+.settings input {
+  width: 3rem;
+}
+
+.settings select {
+  max-width: 9rem;
+}
+
+.total {
+  display: block;
+  font-size: 1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.total small {
+  margin-left: 0.4rem;
+  font-size: 0.7rem;
+  font-weight: 400;
+}
+
+.submit {
+  align-self: flex-end;
+  padding: 0.5rem 0.8rem;
+  border: 0;
+  border-radius: 3px;
+  background: #1976d2;
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.page .submit:disabled {
+  border-radius: 3px;
+  background: #b8c3d6;
+  cursor: default;
+}
+
+/* --- the pad --- */
+
+.pad {
+  flex: none;
+  box-sizing: border-box;
+  height: clamp(11rem, 28dvh, 16.5rem);
+  display: grid;
+  grid-template: "bar bar keys" auto "board letters keys" minmax(0, 1fr) / minmax(10rem, 1fr) minmax(18rem, 25rem) minmax(18rem, 25rem);
+  gap: 0.35rem;
+  padding: 0.35rem;
+  background: #dde5f1;
+  border-top: 2px solid #8fb4e3;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+
+.bar {
+  grid-area: bar;
+  min-height: 1.7rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.bar button {
+  padding: 0.15rem 0.6rem;
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.deleteLine {
+  margin-left: auto;
+  border-color: #c62828;
+  color: #c62828;
+}
+
+.board {
+  grid-area: board;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(6.6rem, 1fr));
+  grid-auto-rows: 3rem;
+  align-content: start;
+  gap: 0.3rem;
+  overflow-y: auto;
+}
+
+.tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 0.35rem;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  background: #fff;
+  font-size: 0.8rem;
+  line-height: 1.1;
+  text-align: left;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.tile > span {
+  flex: none;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-weight: 600;
+}
+
+.tile small {
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
+.overdue {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: red;
+}
+
+.tile:active,
+.key:active {
+  background: #b9d3f5;
+}
+
+.tile.later,
+.tile.text {
+  background: #f4f4f4;
+  border-style: dashed;
+}
+
+.tile.byId {
+  border: 2px solid #1976d2;
+}
+
+.tile.cash {
+  background: #2e7d32;
+  color: #fff;
+}
+
+.tileFirst {
+  box-shadow: 0 0 0 2px #f0a500;
+}
+
+.tileChosen {
+  background: #ffe9a8;
+}
+
+.keys {
+  grid-area: keys;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  grid-auto-rows: 1fr;
+  gap: 0.3rem;
+}
+
+.letters {
+  grid-area: letters;
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  grid-auto-rows: 1fr;
+  gap: 0.3rem;
+}
+
+.keyWide {
+  grid-column: span 2;
+}
+
+.key {
+  min-width: 0;
+  padding: 0;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  background: #fff;
+  font-size: 1.4rem;
+  font-weight: 600;
+  line-height: 1.05;
+  cursor: pointer;
+}
+
+.letters .key {
+  font-size: 1.1rem;
+}
+
+.key small {
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 400;
+}
+
+.keyTool {
+  background: #eaf0fa;
+  font-size: 0.95rem;
+}
+
+.keyOn {
+  background: #ffe9a8;
+}
+
+/* about half of all lines are cash, so this is the easiest key to hit */
+.keyCash {
+  grid-row: span 2;
+  background: #2e7d32;
+  color: #fff;
+  font-size: 1.9rem;
+}
+
+.keyOk {
+  background: #1976d2;
+  color: #fff;
+  font-size: 1.1rem;
+}
+
+.unit {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 0.75rem;
+}
+
+.unit span {
+  padding: 0 0.4rem;
+}
+
+.unit .unitOn {
+  border-radius: 3px;
+  background: var(--ink);
+  color: #fff;
+}
+
+@media (max-width: 1250px) {
+  .toolbar .shortcuts {
+    display: none;
+  }
+}
+
+/* Narrow screens: one column at a time, with a tab for each. */
+@media (max-width: 640px) {
+  .toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
+  .tabs {
+    display: flex;
+  }
+
+  .columns {
+    padding: 0;
+  }
+
+  .column {
+    flex: 1;
+    max-width: none;
+    border-width: 0;
+  }
+
+  .column:not(.columnActive) {
+    display: none;
+  }
+
+  .pad {
+    position: relative;
+    height: auto;
+    grid-template: "board" 3rem "letters" clamp(5.4rem, 12dvh, 6.8rem) "keys" clamp(7.6rem, 19dvh, 9.6rem) / 1fr;
+  }
+
+  .letters {
+    gap: 0.2rem;
+  }
+
+  .letters .key {
+    font-size: 0.95rem;
+    line-height: 1;
+  }
+
+  /* two whole rows of names where the phone is tall enough */
+  @media (min-height: 720px) {
+    .pad {
+      grid-template-rows: 6.3rem clamp(5.4rem, 12dvh, 6.8rem) clamp(7.6rem, 19dvh, 9.6rem);
+    }
+  }
+
+  /* Laid over the foot of the column, so messages never move the buttons. */
+  .bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 100%;
+    min-height: 2.9rem;
+    padding: 0 0.5rem;
+    background: #dde5f1;
+    border-top: 2px solid #8fb4e3;
+  }
+
+  .barIdle {
+    display: none;
+  }
+}

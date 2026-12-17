@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import React, { useEffect, useRef, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 // import PropTypes from 'prop-types';
 import { AppBar, Box, Divider, Drawer, IconButton, List, ListItem, ListItemButton, ListItemText, Toolbar, Typography, Button } from "@mui/material";
 import MenuIcon from "@mui/icons-material/Menu";
@@ -14,6 +14,7 @@ import styles from "./nav-bar.module.css";
 
 const navItems = [
   { name: "auction-transaction", label: "AUCTION TXN." },
+  { name: "auction-copy", label: "AUCTION COPY" },
   { name: "all-entries", label: "ALL ENTRIES" },
 ];
 
@@ -24,8 +25,31 @@ const remNavItems = [
   { name: "pending-vasuli", label: "PENDING VASULI" },
 ];
 
+// Pages that need the whole screen: the bar becomes one small button there.
+const FULL_SCREEN_PAGES = ["auction-copy"];
+
 function NavBar(props) {
   const { window } = props;
+  const { pathname } = useLocation();
+  const isFullScreen = FULL_SCREEN_PAGES.some((page) => pathname.endsWith(`/${page}`));
+  const [isMenuShown, setIsMenuShown] = useState(false);
+  const overlayMenuRef = useRef(null);
+
+  // While the links are shown they take the keys, so nothing is typed into the page behind.
+  useEffect(() => {
+    if (!isMenuShown) return undefined;
+    overlayMenuRef.current?.querySelector("a")?.focus();
+    const onKeyDown = (event) => {
+      if (event.key === "Escape") setIsMenuShown(false);
+      if (!["Tab", "Enter", " "].includes(event.key)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    // the document, not window: in this component window is a prop
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
+  }, [isMenuShown]);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sync, setSync] = useState({});
   const [open, setOpen] = useState(false);
@@ -119,8 +143,35 @@ function NavBar(props) {
     setUnregistered(false);
   };
 
+  // The links over the page, see-through; a tap anywhere else, or Esc, closes it.
+  const fullScreenBar = (
+    <>
+      <button type="button" className={styles.menuButton} aria-label="MENU" onClick={() => setIsMenuShown(true)}>
+        <MenuIcon fontSize="small" />
+      </button>
+      {isMenuShown && (
+        <div className={styles.overlay} role="presentation" onClick={() => setIsMenuShown(false)}>
+          <nav className={styles.overlayMenu} ref={overlayMenuRef}>
+            {[...navItems, ...remNavItems].map((item) => (
+              <Link key={item.name} to={item.name} className={pathname.endsWith(`/${item.name}`) ? styles.current : undefined} onClick={() => setLabel(item.label)}>
+                {item.label}
+              </Link>
+            ))}
+            <button type="button" onClick={() => startSync(syncAuctions)}>
+              SYNC AUCTIONS
+            </button>
+            <button type="button" onClick={() => startSync(syncVasuliAndLists)}>
+              SYNC
+            </button>
+          </nav>
+        </div>
+      )}
+    </>
+  );
+
   return (
     <>
+      {isFullScreen ? fullScreenBar : (
       <Box className={styles.navbar}>
         <AppBar component="nav">
           <Toolbar variant="dense">
@@ -182,6 +233,7 @@ function NavBar(props) {
           </Drawer>
         </nav>
       </Box>
+      )}
       <div>
         <Snackbar open={open} autoHideDuration={5000} onClose={handleClose} anchorOrigin={{ vertical: "top", horizontal: "right" }}>
           <Alert onClose={handleClose} severity={sync.syncSeverity} variant="filled" sx={{ width: "100%" }}>

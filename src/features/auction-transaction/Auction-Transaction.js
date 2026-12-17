@@ -30,33 +30,13 @@ import { useOutletContext } from "react-router-dom";
 import OnGoingAuctions from "../../dialogs/ongoing-auctions/ongoing-auctions";
 import { StyledTableCell } from "../../shared/ui/elements/Table-Cell";
 import AlertDialog from "../../dialogs/corformation/conformation";
+import {
+  getUTCDateTimeFromDateOnly,
+  getLocalDateTimeFromDateOnly,
+  lineCrates,
+  isVasuliOverdue,
+} from "../../shared/auction-rules";
 function AuctionTransaction() {
-  function getUTCDateTimeFromDateOnly(dateString) {
-    const now = new Date(); // current local time
-    const hours = now.getHours();
-    const minutes = now.getMinutes();
-    const seconds = now.getSeconds();
-    const milliseconds = now.getMilliseconds();
-
-    // Create a local Date with selected date + current time
-    const localDateTime = new Date(`${dateString}T${pad(hours)}:${pad(minutes)}:${pad(seconds)}.${pad(milliseconds, 3)}`);
-
-    // Convert to UTC ISO string
-    return new Date(localDateTime).toISOString();
-  }
-
-  function pad(num, size = 2) {
-    return num.toString().padStart(size, "0");
-  }
-
-  // Local wall-clock datetime for the IndexedDB copy — no UTC conversion,
-  // so the all-entries table (which parses it as local time) shows the real
-  // entry time instead of one shifted back by the timezone offset.
-  function getLocalDateTimeFromDateOnly(dateString) {
-    const now = new Date();
-    return `${dateString}T${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
-  }
-
   const {
     control,
     getValues,
@@ -161,15 +141,6 @@ function AuctionTransaction() {
         setOpen(true);
       }
     }
-  };
-
-  // A line's crates: its BAGS of the chosen crate, or of the default crate when
-  // crateId is undefined. The server writes one crate row per line, linked to
-  // the line. Lines with no bags carry none.
-  const lineCrates = (row, crateId) => {
-    const count = Number(row.bags) || 0;
-    if (count <= 0) return {};
-    return { crates: [crateId ? { crate_id: crateId, count } : { count }] };
   };
 
   const addBag = (event, adding) => {
@@ -348,14 +319,6 @@ function AuctionTransaction() {
     setQtyTotal((prev) => Number(prev) - Number(qty[index]));
     const currentVal = getValues("bags");
     setValue("bags", Number(currentVal) - 1, { shouldValidate: true, shouldDirty: true });
-  };
-
-  const vasuliDays = (maxLoanDays, lastVasuliDateString) => {
-    const todaysDate = new Date();
-    const lastVasuliDate = new Date(lastVasuliDateString);
-    const diffInMs = Math.abs(todaysDate - lastVasuliDate);
-    const diffInDays = Math.ceil(diffInMs / (1000 * 60 * 60 * 24));
-    return diffInDays > maxLoanDays;
   };
 
   const action = (
@@ -671,7 +634,7 @@ function AuctionTransaction() {
                           <span>
                             {option.idNo} <strong>|</strong> {option.name}
                           </span>
-                          {vasuliDays(option.maxLoanDays, option.lastVasuliDate) && (
+                          {isVasuliOverdue(option.maxLoanDays, option.lastVasuliDate) && (
                             <div
                               style={{
                                 width: "10px",

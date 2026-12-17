@@ -6,3 +6,71 @@
     left: 0;
     width: 100%;
   } */
+
+/* --- full-screen pages: one small button, and the links laid over the page --- */
+
+.menuButton {
+  position: fixed;
+  z-index: 1200;
+  top: 0.35rem;
+  left: 0.35rem;
+  width: 2.1rem;
+  height: 2.1rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: #1976d2;
+  color: #fff;
+  cursor: pointer;
+}
+
+.overlay {
+  position: fixed;
+  z-index: 1300;
+  inset: 0;
+  display: flex;
+  align-items: flex-start;
+  padding: 3rem 0.6rem;
+  background: rgba(20, 35, 60, 0.35);
+  backdrop-filter: blur(2px);
+}
+
+.overlayMenu {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 14rem;
+  padding: 0.5rem;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.82);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
+}
+
+.overlayMenu a,
+.overlayMenu button {
+  padding: 0.65rem 0.9rem;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #0d2a52;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.overlayMenu a:hover,
+.overlayMenu button:hover,
+.overlayMenu a:focus-visible,
+.overlayMenu button:focus-visible {
+  background: rgba(25, 118, 210, 0.15);
+}
+
+.overlayMenu .current {
+  background: #1976d2;
+  color: #fff;
+}

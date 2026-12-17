@@ -7,6 +7,7 @@ import App from './App';
 import RouteError from './shared/ui/route-error/route-error';
 import Home from "./features/home/Home";
 import AuctionTransaction from "./features/auction-transaction/Auction-Transaction";
+import AuctionCopy from "./features/auction-copy/auction-copy";
 import ItemMaster from "./features/item-master/Item-Master";
 import PartyMaster from "./features/party-master/Party-Master";
 import VasuliTransaction from "./features/vasuli-transaction/Vasuli-Transaction";
@@ -30,6 +31,10 @@ const router = createBrowserRouter([
 			{
 				path: 'auction-transaction',
 				element: <AuctionTransaction />
+			},
+			{
+				path: 'auction-copy',
+				element: <AuctionCopy />
 			},
 			{
 				path: 'item-master',
