@@ -92,8 +92,8 @@ function AuctionTransaction() {
   const totalBagInputRef = useRef(null);
   const auctionType = watch("auctionType");
   const crateMode = watch("crateMode");
-  // Every TYPE auction issues crates. CRATE only decides which crate: on, the
-  // dropdown (shown when both switches are on); off, the server's default crate.
+  // Crates are issued only with both TYPE and CRATE on, of the crate picked in
+  // the dropdown (shown only then). With CRATE off no crates are sent.
   const isCrateMode = crateMode && auctionType;
   // const auctionType = false;
   const [openConformationDialog, setOpenConformationDialog] = useState(false);
@@ -102,13 +102,12 @@ function AuctionTransaction() {
 
   const onSubmit = async () => {
     const data = getValues();
-    const withCrates = !!data.auctionType;
-    const isValid = await trigger(["kisaan", "itemName", ...(withCrates && data.crateMode ? ["crateType"] : [])]);
+    const withCrates = !!(data.auctionType && data.crateMode);
+    const isValid = await trigger(["kisaan", "itemName", ...(withCrates ? ["crateType"] : [])]);
 
     if (isValid && buyItemsArr.length) {
-      // The crate picked in the dropdown while CRATE is on; otherwise no
-      // crate_id, and the server uses the mandi's default crate.
-      const crateId = withCrates && data.crateMode ? data.crateType?.id : undefined;
+      // The crate picked in the dropdown; required when crates are sent.
+      const crateId = withCrates ? data.crateType?.id : undefined;
       const buyItems = buyItemsArr?.map((obj) => {
         const { vyapariName, ...rest } = obj;
         return { ...rest, ...lineCrates(obj, withCrates, crateId) };
@@ -166,14 +165,13 @@ function AuctionTransaction() {
     }
   };
 
-  // A TYPE auction line's crates: its NAG (stored on the row as `quantity`) of
-  // the chosen crate, or of the default crate when crateId is undefined. The
-  // server writes one crate row per line, linked to the line. Lines with no NAG
-  // carry none.
+  // A TYPE + CRATE auction line's crates: its NAG (stored on the row as
+  // `quantity`) of the chosen crate. The server writes one crate row per line,
+  // linked to the line. Lines with no NAG, and auctions with CRATE off, carry none.
   const lineCrates = (row, withCrates, crateId) => {
-    const count = withCrates ? Number(row.quantity) || 0 : 0;
+    const count = withCrates && crateId ? Number(row.quantity) || 0 : 0;
     if (count <= 0) return {};
-    return { crates: [crateId ? { crate_id: crateId, count } : { count }] };
+    return { crates: [{ crate_id: crateId, count }] };
   };
 
   const addBag = (event, adding) => {
