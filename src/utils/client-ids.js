@@ -20,10 +20,17 @@ export const newId = () => {
   return formatUuid(bytes);
 };
 
+// The server stores quantity and rate with 2 decimals, and refuses a lot that
+// comes back with other values than it saved. Bag weights add up with a tail in
+// JS (10.1 + 20.2 = 30.299999999999997, stored as 30.30), so without this the
+// repeat of a SAVED auction is refused and the phone shows it as FAILED forever.
+const asStored = (value) => Math.round(Number(`${value.toFixed(6)}e2`)) / 100;
+
 // Gives an auction, and each of its lots, an id if it has none yet (auctions
-// queued before this version). Returns true when it added any, so the caller
-// saves the record BEFORE posting it: an id that is not stored locally would
-// be different on the next retry and protect nothing.
+// queued before this version), and its numbers the value the server will store.
+// Returns true when it changed any, so the caller saves the record BEFORE
+// posting it: an id that is not stored locally would be different on the next
+// retry and protect nothing.
 export const ensureAuctionIds = (auction) => {
   if (!auction) return false;
   let changed = false;
@@ -36,6 +43,12 @@ export const ensureAuctionIds = (auction) => {
       lot.auctionTransactionId = newId();
       changed = true;
     }
+    ["quantity", "rate"].forEach((key) => {
+      if (Number.isFinite(lot[key]) && lot[key] !== asStored(lot[key])) {
+        lot[key] = asStored(lot[key]);
+        changed = true;
+      }
+    });
   });
   return changed;
 };
