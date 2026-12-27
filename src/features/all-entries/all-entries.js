@@ -272,7 +272,9 @@ function AllEntries() {
     }
     if (!claim) return null;
 
-    const status = await syncOneAuction(entry.auctionData);
+    // post the claimed record, not this page's copy: the claim is where an
+    // auction queued before ids existed gets (and stores) its ids
+    const status = await syncOneAuction(claim.auctionData);
     try {
       await setEntrySyncStatus(entry.trId, status);
     } catch (error) {

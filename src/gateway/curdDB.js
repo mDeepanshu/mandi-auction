@@ -1,4 +1,5 @@
 // indexedDBCRUD.js
+import { ensureAuctionIds } from "../utils/client-ids";
 
 let db = "mandi";
 
@@ -90,6 +91,9 @@ const AUCTION_CLAIM = {
   statusKey: "syncStatus",
   claimedAtKey: "claimedAt",
   hasPayload: (record) => !!record.auctionData,
+  // Auctions queued before ids existed get them here, saved in the same write
+  // as the claim -- so every retry of the record repeats the same ids.
+  prepare: (record) => ensureAuctionIds(record.auctionData),
 };
 
 const CRATE_CLAIM = {
@@ -109,6 +113,7 @@ const isClaimable = (kind, record, now) => {
 const markClaimed = (kind, record, now) => {
   record[kind.statusKey] = "SYNCING";
   record[kind.claimedAtKey] = now;
+  kind.prepare?.(record);
 };
 
 // Claims everything of one kind still awaiting the server and returns what it
@@ -197,16 +202,6 @@ const finishCrateSync = (trId, issueStatuses) => {
     transaction.onerror = (event) => reject(event.target.error);
     transaction.onabort = (event) => reject(event.target.error);
   });
-};
-
-// Releases claims that were never posted, so a failed sync retries next time
-// instead of sitting SYNCING until the claim goes stale.
-const releaseAuctionClaims = async (trIds) => {
-  await Promise.all(
-    (trIds || []).map((trId) =>
-      setEntrySyncStatus(trId, "FAILED").catch((error) => console.error("Failed to release claim:", trId, error))
-    )
-  );
 };
 
 const getAuctionEntries = (start, end) => {
@@ -340,7 +335,6 @@ export {
   setEntrySyncStatus,
   claimUnsyncedAuctions,
   claimAuction,
-  releaseAuctionClaims,
   claimUnsyncedCrates,
   claimCrates,
   finishCrateSync,

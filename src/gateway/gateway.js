@@ -1,14 +1,8 @@
 import * as Sentry from "@sentry/react";
 import { syncTransactions, syncItems, syncParties } from "./common-apis";
 import { postCrateIssue, syncLegacyCrateQueue } from "./crate-apis";
-import {
-  claimUnsyncedAuctions,
-  releaseAuctionClaims,
-  setEntrySyncStatus,
-  claimUnsyncedCrates,
-  claimCrates,
-  finishCrateSync,
-} from "./curdDB";
+import { syncOneAuction } from "./auction-transaction-apis";
+import { claimUnsyncedAuctions, setEntrySyncStatus, claimUnsyncedCrates, claimCrates, finishCrateSync } from "./curdDB";
 
 // Drops only the records that were actually sent. Clearing the whole array
 // instead would re-send anything queued while the request was in flight, or
@@ -39,28 +33,32 @@ const runTransactionSync = async (label, api, records) => {
 // SYNCING in one atomic transaction) before the POST, not after it: operators
 // work with several tabs open, and a tab-local guard cannot stop a second tab
 // from reading the same pending list mid-request and posting it again.
+//
+// Each auction is posted on its own. One request for the whole queue was
+// all-or-nothing on the server, so a single rejected auction (say, a party
+// deleted meanwhile) failed every other one with it, on every sync. Posting
+// one by one is safe to repeat: every auction carries its own ids, and the
+// server skips lots it already has -- so a POST that timed out after the
+// server saved it is simply sent again, and nothing is duplicated.
 const syncPendingAuctions = async () => {
   const claimed = await claimUnsyncedAuctions();
   if (claimed.length === 0) return 0;
 
-  try {
-    await runSync("Auction", () => syncTransactions("auction", claimed.map((record) => record.auctionData)));
-  } catch (error) {
-    // Nothing reached the server — hand the claims back so the next sync retries.
-    await releaseAuctionClaims(claimed.map((record) => record.trId));
-    announceAuctionChange();
-    error.auctionCount = claimed.length;
+  let failed = 0;
+  for (const record of claimed) {
+    const status = await syncOneAuction(record.auctionData);
+    if (status !== "SYNCED") failed += 1;
+    await setEntrySyncStatus(record.trId, status).catch((error) =>
+      console.error("Failed to record auction sync status:", record.trId, error)
+    );
+  }
+  announceAuctionChange();
+  if (failed) {
+    const error = new Error(`Auction Sync Failed (${failed} of ${claimed.length})`);
+    error.auctionCount = claimed.length - failed;
+    error.auctionsFailed = failed;
     throw error;
   }
-
-  await Promise.all(
-    claimed.map((record) =>
-      setEntrySyncStatus(record.trId, "SYNCED").catch((error) =>
-        console.error("Failed to mark auction synced:", record.trId, error)
-      )
-    )
-  );
-  announceAuctionChange();
   return claimed.length;
 };
 
@@ -163,11 +161,13 @@ const runAuctionSync = async () => {
 
   const errors = [];
   let auctions = 0;
+  let auctionsFailed = 0;
   if (auctionResult.status === "fulfilled") {
     auctions = auctionResult.value;
   } else {
     console.error(auctionResult.reason);
     auctions = auctionResult.reason?.auctionCount ?? 0;
+    auctionsFailed = auctionResult.reason?.auctionsFailed ?? 0;
     errors.push(auctionResult.reason?.message || "Auction Sync Failed");
   }
 
@@ -184,6 +184,7 @@ const runAuctionSync = async () => {
   logSyncTiming("Sync Auctions finished", startedAt, {
     outcome,
     auctions,
+    auctionsFailed,
     crates: crates.sent,
     cratesFailed: crates.failed,
     ...(errors.length ? { error: errors.join(", ") } : {}),

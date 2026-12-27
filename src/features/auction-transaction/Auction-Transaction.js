@@ -20,6 +20,7 @@ import TextField from "@mui/material/TextField";
 import SearchIcon from "@mui/icons-material/Search";
 import Autocomplete from "@mui/material/Autocomplete";
 import { getAllItems, addNewEntry } from "../../gateway/curdDB";
+import { newId, ensureAuctionIds } from "../../utils/client-ids";
 import styles from "./auction-transaction.css";
 import { Delete, AddCircleOutline, Edit } from "@mui/icons-material";
 import Snackbar from "@mui/material/Snackbar";
@@ -100,7 +101,20 @@ function AuctionTransaction() {
   const [rowToDelete, setRowToDelete] = useState(null);
   const [saveFailed, setSaveFailed] = useState(false);
 
+  // A second tap while the first submit is still saving would queue the same
+  // auction twice under two different auctionIds; ignore it instead.
+  const submittingRef = useRef(false);
   const onSubmit = async () => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    try {
+      await submitAuction();
+    } finally {
+      submittingRef.current = false;
+    }
+  };
+
+  const submitAuction = async () => {
     const data = getValues();
     const withCrates = !!(data.auctionType && data.crateMode);
     const isValid = await trigger(["kisaan", "itemName", ...(withCrates ? ["crateType"] : [])]);
@@ -113,12 +127,17 @@ function AuctionTransaction() {
         return { ...rest, ...lineCrates(obj, withCrates, crateId) };
       });
       const auctionData = {
+        // the server's id for this auction, fixed now and stored with it, so
+        // every retry of this record names the same auction
+        auctionId: newId(),
         kisanId: data.kisaan.partyId,
         itemId: data.itemName.itemId,
         buyItems,
         // auctionDate: `${data.date}T${new Date().toISOString().split("T")[1]}`,
         auctionDate: getUTCDateTimeFromDateOnly(data.date),
       };
+      // rows from a draft started before this version carry no lot id yet
+      ensureAuctionIds(auctionData);
       try {
         // The IndexedDB record is the auction's only local copy and its sync
         // queue — keyed on trId and marked SYNCED once posted, so neither the
@@ -195,6 +214,8 @@ function AuctionTransaction() {
     if (result) {
       const values = getValues();
       const newAuctionRow = {
+        // the lot's server id, made when it is entered (see utils/client-ids)
+        auctionTransactionId: newId(),
         vyapariName: values.vyapari.name,
         vyapariId: values.vyapari.partyId,
         rate: Number(values.rate),
